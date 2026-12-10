@@ -1,0 +1,92 @@
+import numpy as np
+
+from .data import SIZE
+from .io import digest, read_png, save_json, save_png
+from .masking import mask_image, mask_paths, overlay
+
+
+def prompt_args(group, default_box):
+    if not isinstance(group, dict) or set(group) - {"box", "points", "candidate"}:
+        raise ValueError("A prompt group accepts box, points and candidate")
+    points = np.asarray(group.get("points", []), dtype=float)
+    box = group.get("box", None if points.size else default_box)
+    if box is not None:
+        box = np.asarray(box, dtype=np.float32)
+        if (box.shape != (4,) or not np.isfinite(box).all()
+                or not (0 <= box[0] < box[2] < SIZE[0] and 0 <= box[1] < box[3] < SIZE[1])):
+            raise ValueError("Box must be [x0,y0,x1,y1] within the 1024px image")
+    if points.size:
+        if (points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all()
+                or not ((0 <= points[:, :2]) & (points[:, :2] < SIZE[0])).all()
+                or not np.isin(points[:, 2], [0, 1]).all()):
+            raise ValueError("Point prompts must be [x,y,label] with label 0 or 1")
+    if box is None and (not points.size or not (points[:, 2] == 1).any()):
+        raise ValueError("Provide a box or at least one positive point")
+    return {"box": box, "point_coords": points[:, :2] if points.size else None,
+            "point_labels": points[:, 2].astype(int) if points.size else None,
+            "multimask_output": True}
+
+
+def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=False):
+    import torch
+    from sam2.build_sam import build_sam2
+    from sam2.sam2_image_predictor import SAM2ImagePredictor
+
+    planned = []
+    for row in rows:
+        product = row["product_id"]
+        foreground_path, _ = mask_paths(root, row)
+        if foreground_path.is_file() and not overwrite:
+            continue
+        x0, y0, x1, y1 = map(int, row["content_box"].split())
+        groups = prompts.get(product, [{}])
+        if not isinstance(groups, list) or not groups:
+            raise ValueError(f"{product}: expected a non-empty list of prompt groups")
+        default_box = [min(x0, x1 - 2), min(y0, y1 - 2), x1 - 1, y1 - 1]
+        planned.append((row, foreground_path, groups,
+                        [prompt_args(group, default_box) for group in groups]))
+    if not planned:
+        return 0
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError("CUDA is unavailable for segmentation")
+    predictor = SAM2ImagePredictor(build_sam2(
+        model_config, str(checkpoint), device=device, apply_postprocessing=False))
+    model_hash = digest(checkpoint)
+    for row, foreground_path, groups, arguments in planned:
+        product = row["product_id"]
+        source = root / row["image_path"]
+        if digest(source) != row["image_sha256"]:
+            raise ValueError(f"{source}: differs from dataset manifest")
+        image = read_png(source, "RGB", SIZE)
+        combined = np.zeros(SIZE[::-1], dtype=bool)
+        group_results = []
+        with torch.inference_mode():
+            predictor.set_image(np.asarray(image))
+            for index, (group, kwargs) in enumerate(zip(groups, arguments)):
+                masks, scores, _ = predictor.predict(**kwargs)
+                masks = masks.astype(bool)
+                valid = [i for i, mask in enumerate(masks) if mask.any() and not mask.all()
+                         and np.isfinite(scores[i])]
+                if not valid:
+                    raise ValueError(f"{product}: SAM 2 returned no usable mask for prompt group {index}")
+                choice = group.get("candidate", max(valid, key=lambda i: scores[i]))
+                if type(choice) is not int or choice not in valid:
+                    raise ValueError(f"{product}: invalid mask choice for group {index}: {choice}")
+                for candidate in valid:
+                    save_png(root / "processed/sam_candidates" / product / f"{index}_{candidate}.png",
+                             overlay(image, masks[candidate]))
+                combined |= masks[choice]
+                group_results.append({"selected_index": choice, "scores": {
+                    str(i): float(scores[i]) for i in valid}})
+        if combined.all():
+            raise ValueError(f"{product}: union of mask groups covers the whole canvas")
+        save_png(root / "processed/overlays" / f"{product}.png", overlay(image, combined))
+        save_json(root / "processed/sam_candidates" / product / "prediction.json",
+                  {"prompts": groups, "effective_prompts": [
+                      {key: value.tolist() if isinstance(value, np.ndarray) else value
+                       for key, value in args.items()} for args in arguments],
+                   "groups": group_results, "model_config": model_config, "checkpoint_sha256": model_hash,
+                   "image_sha256": row["image_sha256"]})
+        save_png(foreground_path, mask_image(combined))
+        print(f"{product}: review processed/overlays/{product}.png", flush=True)
+    return len(planned)
