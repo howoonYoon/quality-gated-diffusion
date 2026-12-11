@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from jewelry_ai.data import SIZE
-from jewelry_ai.generation import VARIANTS
+from jewelry_ai.generation import VARIANTS, pilot_rows
 from jewelry_ai.io import digest, load_json, read_csv, read_png, save_csv, save_png
 from jewelry_ai.masking import RADII
 
@@ -55,18 +55,15 @@ def comparison(path, product_id, panel_rows):
 
 def review_run(data, run, output, ablation=False):
     metadata = read_csv(data / "manifests/metadata.csv")
+    rows = pilot_rows(metadata)
     if ablation:
-        rows = [row for row in metadata if row["split"] == "calibration"]
         conditions = [(variant, radius) for variant in ("sdxl30", "lcm4") for radius in RADII]
-        valid_sizes = {12, 24}
         review_csv = output / "mask_ablation_review.csv"
     else:
-        rows = [row for row in metadata if row["pilot"] == "1"]
         conditions = [(variant, None) for variant in VARIANTS]
-        valid_sizes = {8}
         review_csv = output / "pilot_review.csv"
-    if len(rows) not in valid_sizes or len({row["product_id"] for row in rows}) != len(rows):
-        raise ValueError("Unexpected number of distinct products in the dataset manifest")
+    if len({row["product_id"] for row in rows}) != len(rows):
+        raise ValueError("Duplicate product IDs in the dataset manifest")
     candidates = load_candidates(run, rows, conditions, ablation)
     if review_csv.exists():
         recorded = {row["candidate_id"] for row in read_csv(review_csv)}
@@ -111,7 +108,7 @@ def main():
     cli.add_argument("--data", type=Path, required=True)
     cli.add_argument("--run", type=Path, default=Path("results/day1-40"))
     cli.add_argument("--output", type=Path)
-    cli.add_argument("--ablation", action="store_true", help="Compare 0/2/4 px results for calibration products")
+    cli.add_argument("--ablation", action="store_true", help="Compare 0/2/4 px results for the eight reviewed pilot products")
     args = cli.parse_args()
     try:
         default_output = "mask_ablation_review" if args.ablation else "pilot_review"

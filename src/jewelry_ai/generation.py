@@ -36,6 +36,15 @@ def render_output(output, source, edit, composite_protected):
     return Image.composite(result, source, edit) if composite_protected else result
 
 
+def pilot_rows(rows):
+    """The eight reviewed calibration products, one per category and difficulty."""
+    selected = sorted((row for row in rows if row["split"] == "calibration" and row["pilot"] == "1"),
+                      key=lambda row: row["product_id"])
+    if len(selected) != 8 or len({(row["category"], row["level"]) for row in selected}) != 8:
+        raise ValueError("Expected one pilot product per category and difficulty")
+    return selected
+
+
 def jobs(rows, config, mode, split="all"):
     calibration = split_counts(len(rows))
     group_size = len(rows) // (len(CATEGORIES) * len(LEVELS))
@@ -59,15 +68,14 @@ def jobs(rows, config, mode, split="all"):
     radii, variants = (config["edit_radius"],), VARIANTS
     if mode in {"pilot", "smoke"}:
         selected = [row for row in rows if row["split"] == "calibration" and row["pilot"] == "1"]
-        if (len(selected) != 8
-                or len({(row["category"], row["level"]) for row in selected}) != 8):
-            raise ValueError("Expected one pilot product per category and difficulty")
+        pilot_rows(rows)
         if mode == "smoke":
             selected = selected[:1]
             variants = ("lcm4", "sdxl30", "lcm4", "lcm8")
         seeds = seeds[:1]
     elif mode == "mask-ablation":
-        selected = [row for row in selected if row["split"] == "calibration"]
+        # Only the eight reviewed pilot products; the other calibration masks are not needed.
+        selected = pilot_rows(rows)
         radii, variants, seeds = RADII, ("sdxl30", "lcm4"), seeds[:1]
     return [Job(row, seed, seed + (offset if variant == "lcm4_alt" else 0), variant, radius)
             for row in selected for seed in seeds for radius in radii for variant in variants]

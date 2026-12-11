@@ -34,7 +34,7 @@ def test_split_and_candidate_counts(cohort):
     assert all(job.actual_seed - job.base_seed == (100000 if job.variant == "lcm4_alt" else 0)
                for job in core)
     assert len(jobs(cohort, config, "pilot")) == 32
-    assert len(jobs(cohort, config, "mask-ablation")) == 144
+    assert len(jobs(cohort, config, "mask-ablation")) == 48
     assert [job.variant for job in jobs(cohort, config, "smoke")] == ["lcm4", "sdxl30", "lcm4", "lcm8"]
 
 
@@ -50,7 +50,12 @@ def test_reselected_cohort_keeps_balanced_pilot(cohort):
     assert Counter(job.row["split"] for job in jobs(rows, config, "generate")) == {
         "calibration": 144, "test": 336}
     assert len(jobs(rows, config, "pilot")) == 32
-    assert len(jobs(rows, config, "mask-ablation")) == 72
+    ablation = jobs(rows, config, "mask-ablation")
+    assert len(ablation) == 48
+    assert {job.row["product_id"] for job in ablation} == {
+        row["product_id"] for row in rows if row["pilot"] == "1"}
+    assert Counter((job.variant, job.radius) for job in ablation) == {
+        (variant, radius): 8 for variant in ("sdxl30", "lcm4") for radius in (0, 2, 4)}
     with pytest.raises(ValueError, match="cohort design"):
         jobs([{**rows[0], "split": "invalid"}, *rows[1:]], config, "generate")
 
