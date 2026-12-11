@@ -7,7 +7,7 @@
 #$ -e ./results/logs
 
 # Resources
-#$ -l gpu=true,gpu_type=!(gtx1080|rtx2080)
+#$ -l gpu=true
 #$ -l tmem=14G
 #$ -l h_rt=02:00:00
 
