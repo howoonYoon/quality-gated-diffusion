@@ -41,24 +41,36 @@ def perceptual_hash(image):
     return int("".join("1" if bit else "0" for bit in low_frequency > np.median(low_frequency)), 2)
 
 
+def split_counts(size):
+    if size == 80:
+        return {(category, level): 3 for category in CATEGORIES for level in LEVELS}
+    if size == 40:
+        return {(category, level): 1 + int(index % 2 == level_index)
+                for index, category in enumerate(CATEGORIES)
+                for level_index, level in enumerate(LEVELS)}
+    raise ValueError("Expected a cohort of 40 or 80 products")
+
+
 def stratify(rows, seed=42):
     rng = random.Random(seed)
+    counts = split_counts(len(rows))
     for category in CATEGORIES:
         for level in LEVELS:
             group = sorted((r for r in rows if (r["category"], r["level"]) == (category, level)),
                            key=lambda row: row["product_id"])
             rng.shuffle(group)
             for index, row in enumerate(group):
-                row["split"] = "calibration" if index < 3 else "test"
+                row["split"] = "calibration" if index < counts[category, level] else "test"
                 row["pilot"] = int(index == 0)
 
 
 def contact_sheet(rows, root):
     tile = 144
-    sheet = Image.new("RGB", (tile * 10, (tile + 32) * 8), "#eeeeee")
+    columns = len(rows) // (len(CATEGORIES) * len(LEVELS))
+    sheet = Image.new("RGB", (tile * columns, (tile + 32) * len(CATEGORIES) * len(LEVELS)), "#eeeeee")
     draw = ImageDraw.Draw(sheet)
     for index, row in enumerate(rows):
-        x, y = index % 10 * tile, index // 10 * (tile + 32)
+        x, y = index % columns * tile, index // columns * (tile + 32)
         image = read_png(root / row["image_path"], "RGB", SIZE)
         sheet.paste(image.resize((tile, tile), Image.Resampling.LANCZOS), (x, y))
         draw.text((x + 3, y + tile + 3), row["product_id"], fill="black")
@@ -66,7 +78,7 @@ def contact_sheet(rows, root):
     save_png(root / "manifests/contact_sheet.png", sheet)
 
 
-def prepare(source_root, labels, output, exclusions=None):
+def prepare(source_root, labels, output, exclusions=None, selection=None):
     source_root = source_root.resolve()
     output = output.resolve()
     if output.is_relative_to(source_root):
@@ -75,12 +87,29 @@ def prepare(source_root, labels, output, exclusions=None):
     groups = defaultdict(list)
     excluded = {row["image_path"].replace("\\", "/"): row["reason"]
                 for row in read_csv(exclusions)} if exclusions else {}
+    requested = None
+    if selection:
+        entries = read_csv(selection)
+        requested = {row["image_path"].replace("\\", "/"): row["reason"] for row in entries}
+        if len(requested) != len(entries):
+            raise ValueError("Selection contains duplicate paths")
+        split_counts(len(requested))
+    group_size = len(requested) // (len(CATEGORIES) * len(LEVELS)) if requested is not None else 10
     for row in read_csv(labels):
         category = row["type"].strip().lower()
         category = aliases.get(category, category)
         level = row["level"].strip().lower()
         if category in CATEGORIES and level in LEVELS:
             groups[category, level].append(row)
+
+    if requested is not None:
+        counts = {}
+        for category in CATEGORIES:
+            for level in LEVELS:
+                counts[category, level] = sum(row["image_path"].replace("\\", "/") in requested
+                                             for row in groups[category, level])
+        if any(count != group_size for count in counts.values()):
+            raise ValueError(f"Expected {group_size} listed paths per category and difficulty: {counts}")
 
     selected, audit, seen = [], [], []
     rng = random.Random(42)
@@ -100,6 +129,8 @@ def prepare(source_root, labels, output, exclusions=None):
                 if relative.as_posix() in excluded:
                     entry.update(status="excluded", detail=excluded[relative.as_posix()])
                     continue
+                if requested is not None and relative.as_posix() not in requested:
+                    continue
                 try:
                     original, canvas, raw_size, box = normalize(path)
                     sha = digest(path)
@@ -116,10 +147,10 @@ def prepare(source_root, labels, output, exclusions=None):
                 if matches:
                     entry.update(status="exact_duplicate" if exact else "near_duplicate",
                                  detail="; ".join(f'{row["source_id"]} (pHash={dist})' for row, dist in matches))
-                if matches or count == 10:
+                if matches or count == group_size:
                     continue
                 count += 1
-                entry.update(status="selected")
+                entry.update(status="selected", detail=requested[relative.as_posix()] if requested else "")
                 product_id = f"{category}-{sha[:10]}"
                 image_path = f"processed/images/{product_id}.png"
                 save_png(output / image_path, canvas)
@@ -135,8 +166,11 @@ def prepare(source_root, labels, output, exclusions=None):
                            mask_review_status="pending", prompt_id="studio-beige-v1", prompt=PROMPT)
                 selected.append(row)
                 seen.append((row, phash))
-            if count != 10:
-                raise ValueError(f"{category}/{level}: only {count} eligible unique candidates")
+            if count != group_size:
+                rejected = [entry for entry in audit if (entry["category"], entry["level"]) == (category, level)
+                            and entry["status"] in {"invalid", "near_duplicate", "exact_duplicate", "excluded"}
+                            and (requested is None or entry["source_id"] in requested)]
+                raise ValueError(f"{category}/{level}: only {count} of {group_size} eligible: {rejected}")
 
     if len({row["product_id"] for row in selected}) != len(selected):
         raise ValueError("Product ID collision")
@@ -147,6 +181,7 @@ def prepare(source_root, labels, output, exclusions=None):
               {"selection_seed": 42, "split_seed": 42, "size": SIZE, "pad": "white",
                "near_duplicate_max_hamming": 5, "labels_sha256": digest(labels),
                "exclusions_sha256": digest(exclusions) if exclusions else None,
+               **({"selection_sha256": digest(selection)} if selection else {}),
                "metadata_sha256": digest(output / "manifests/metadata.csv")})
     contact_sheet(selected, output)
     return selected

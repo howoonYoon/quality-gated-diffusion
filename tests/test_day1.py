@@ -38,6 +38,23 @@ def test_split_and_candidate_counts(cohort):
     assert [job.variant for job in jobs(cohort, config, "smoke")] == ["lcm4", "sdxl30", "lcm4", "lcm8"]
 
 
+def test_reselected_cohort_keeps_balanced_pilot(cohort):
+    rows = [row for row in cohort if int(row["product_id"].rsplit("-", 1)[1]) < 5]
+    stratify(rows)
+    rows = [{**row, "pilot": str(row["pilot"])} for row in rows]
+    config = load_json(Path(__file__).parents[1] / "configs/experiment.json")
+    assert Counter(row["split"] for row in rows) == {"calibration": 12, "test": 28}
+    assert Counter(row["level"] for row in rows if row["split"] == "calibration") == {"easy": 6, "diff": 6}
+    assert all(sum(row["category"] == category and row["split"] == "calibration" for row in rows) == 3
+               for category in CATEGORIES)
+    assert Counter(job.row["split"] for job in jobs(rows, config, "generate")) == {
+        "calibration": 144, "test": 336}
+    assert len(jobs(rows, config, "pilot")) == 32
+    assert len(jobs(rows, config, "mask-ablation")) == 72
+    with pytest.raises(ValueError, match="cohort design"):
+        jobs([{**rows[0], "split": "invalid"}, *rows[1:]], config, "generate")
+
+
 def test_normalize_exif_alpha_and_source_integrity(tmp_path):
     path = tmp_path / "input.png"
     exif = Image.Exif()

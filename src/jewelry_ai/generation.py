@@ -1,6 +1,7 @@
 import copy
 import importlib.metadata
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -9,7 +10,7 @@ import numpy as np
 from filelock import FileLock
 from PIL import Image
 
-from .data import CATEGORIES, LEVELS, SIZE
+from .data import CATEGORIES, LEVELS, SIZE, split_counts
 from .io import digest, fingerprint, load_json, read_csv, read_png, save_json, save_png
 from .masking import RADII, binary_mask, is_reviewed
 
@@ -36,11 +37,13 @@ def render_output(output, source, edit, composite_protected):
 
 
 def jobs(rows, config, mode, split="all"):
-    if (len(rows) != 80 or len({row["product_id"] for row in rows}) != 80
-            or any(sum(row["category"] == category and row["level"] == level and row["split"] == name
-                       for row in rows) != expected for category in CATEGORIES for level in LEVELS
-                   for name, expected in (("calibration", 3), ("test", 7)))):
-        raise ValueError("Expected 80 distinct products and 3/7 calibration/test in each category and level")
+    calibration = split_counts(len(rows))
+    group_size = len(rows) // (len(CATEGORIES) * len(LEVELS))
+    actual = Counter((row["category"], row["level"], row["split"]) for row in rows)
+    expected = {(category, level, name): count for (category, level), calibration_count in calibration.items()
+                for name, count in (("calibration", calibration_count), ("test", group_size - calibration_count))}
+    if len({row["product_id"] for row in rows}) != len(rows) or actual != expected:
+        raise ValueError("Product IDs and category/difficulty splits must match the cohort design")
     seeds = config["base_seeds"]
     offset = config["alternate_seed_offset"]
     if (len(seeds) != 3 or len(set(seeds + [seed + offset for seed in seeds])) != 6

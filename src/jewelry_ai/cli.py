@@ -22,6 +22,7 @@ def parser():
     prep.add_argument("--source", type=Path, default=Path("jewelry_dataset"))
     prep.add_argument("--labels", type=Path)
     prep.add_argument("--exclusions", type=Path, default=Path("configs/selection_exclusions.csv"))
+    prep.add_argument("--selection", type=Path, help="CSV with explicitly selected image paths and reasons")
     prep.add_argument("--data", type=Path, default=Path("data"))
 
     sam = commands.add_parser("segment")
@@ -94,7 +95,7 @@ def execute(args):
         return 0
     if command == "prepare":
         labels = args.labels or args.source / "dataset_selections_labels.csv"
-        rows = prepare(args.source, labels, args.data, args.exclusions)
+        rows = prepare(args.source, labels, args.data, args.exclusions, args.selection)
         print(f"{len(rows)} products in {args.data / 'manifests/metadata.csv'}")
         return 0
     if command == "download-models":
