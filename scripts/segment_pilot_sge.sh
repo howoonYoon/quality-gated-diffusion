@@ -58,6 +58,9 @@ then
     exit 1
 fi
 
-# Pilot masks
-exec python -u -m jewelry_ai.cli segment --data "$data_dir" --pilot \
-    --prompts "$prompts" --checkpoint "$checkpoint"
+# Default to the pilot. Grid Engine passes options after the script path to this job.
+if [[ $# -eq 0 ]]; then
+    set -- --pilot
+fi
+exec python -u -m jewelry_ai.cli segment --data "$data_dir" \
+    --prompts "$prompts" --checkpoint "$checkpoint" "$@"
