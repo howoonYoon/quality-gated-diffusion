@@ -7,7 +7,7 @@ from pathlib import Path
 from .data import prepare
 from .generation import DiffusionBackend, checked_masks, download_models, jobs, run_job, run_smoke
 from .io import load_json, read_csv, save_json
-from .masking import approve, build_masks
+from .masking import RADII, approve, build_masks
 from .segmentation import segment
 
 EXPERIMENT = Path("configs/experiment.json")
@@ -51,10 +51,12 @@ def parser():
         run.add_argument("--output", type=Path, default=Path("results") / name)
         run.add_argument("--device", default="cuda")
         run.add_argument("--dry-run", action="store_true")
-        if name != "generate":
-            run.add_argument("--allow-unreviewed", action="store_true")
+        run.add_argument("--allow-unreviewed", action="store_true",
+                         help="Use valid automatic masks even if human review is pending")
         if name == "generate":
             run.add_argument("--split", choices=("all", "calibration", "test"), required=True)
+            run.add_argument("--edit-radius", type=int, choices=RADII,
+                             help="Override the experiment config's edit radius")
         if name != "smoke":
             run.add_argument("--resume", action="store_true")
             run.add_argument("--retry-failed", action="store_true")
@@ -134,14 +136,17 @@ def execute(args):
         return 0
 
     config = load_json(args.config)
+    if getattr(args, "edit_radius", None) is not None:
+        config["edit_radius"] = args.edit_radius
     planned = jobs(rows, config, command, getattr(args, "split", "all"))
     if command == "mask-ablation":
         planned = pilot_only(planned)
     print(json.dumps({"mode": command, "products": len({job.row["product_id"] for job in planned}),
-                      "candidates": len(planned)}, ensure_ascii=False), flush=True)
+                      "candidates": len(planned), "edit_radii": sorted({job.radius for job in planned})},
+                     ensure_ascii=False), flush=True)
     if args.dry_run:
         return 0
-    masks = checked_masks(args.data, planned, getattr(args, "allow_unreviewed", False))
+    masks = checked_masks(args.data, planned, args.allow_unreviewed)
     if command == "smoke":
         report = args.output / "smoke.json"
         save_json(report, {"status": "running"})
@@ -155,6 +160,10 @@ def execute(args):
         print(f"GPU smoke passed. See {args.output / 'smoke.json'}")
         return 0
 
+    pending_mask_products = sorted({product for (product, _), row in masks.items()
+                                    if row["mask_review_status"] == "pending"})
+    if pending_mask_products:
+        print(f"Using masks pending review for {len(pending_mask_products)} products", flush=True)
     backend = DiffusionBackend(config, load_json(args.models), args.device)
     records = []
     for index, job in enumerate(planned, 1):
@@ -166,6 +175,7 @@ def execute(args):
     failed = sum(record["status"] == "failed" for record in records)
     save_json(args.output / f"summary-{command}-{getattr(args, 'split', 'all')}.json",
               {"planned": len(planned), "success": len(records) - failed, "failed": failed,
+               "allow_unreviewed": args.allow_unreviewed, "pending_mask_products": pending_mask_products,
                "candidate_ids": [record["candidate_id"] for record in records]})
     return int(failed > 0)
 
