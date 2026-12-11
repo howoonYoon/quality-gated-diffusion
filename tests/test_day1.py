@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from jewelry_ai.data import CATEGORIES, LEVELS, SIZE, normalize, stratify
+from jewelry_ai.data import CATEGORIES, LEVELS, SIZE, apply_selection_split, normalize, stratify
 from jewelry_ai.generation import cached_record, checked_masks, jobs, render_output, run_job, scheduler_settings
 from jewelry_ai.io import digest, fingerprint, load_json, read_csv, save_csv, save_png
 from jewelry_ai.masking import approve, binary_mask, build_masks, edit_masks, mask_image
@@ -53,6 +53,19 @@ def test_reselected_cohort_keeps_balanced_pilot(cohort):
     assert len(jobs(rows, config, "mask-ablation")) == 72
     with pytest.raises(ValueError, match="cohort design"):
         jobs([{**rows[0], "split": "invalid"}, *rows[1:]], config, "generate")
+
+
+def test_fixed_selection_keeps_previous_assignments(cohort):
+    rows = [{**row, "source_id": row["product_id"]} for row in cohort]
+    saved = {row["source_id"]: {"split": row["split"], "pilot": row["pilot"]} for row in rows}
+    reordered = list(reversed(rows))
+    apply_selection_split(reordered, saved)
+    assert all(saved[row["source_id"]] == {"split": row["split"], "pilot": str(row["pilot"])}
+               for row in reordered)
+    test_id = next(key for key, entry in saved.items() if entry["split"] == "test")
+    saved[test_id]["pilot"] = "1"
+    with pytest.raises(ValueError, match="pilot design"):
+        apply_selection_split(rows, saved)
 
 
 def test_normalize_exif_alpha_and_source_integrity(tmp_path):

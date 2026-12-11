@@ -1,41 +1,41 @@
-image_path,reason
-ring_best/ring_006.jpg,Gold profile with visible opening
-ring_best/ring_019.jpg,Strong red stone and gold outline
-ring_best/ring_110.jpg,Defined two-tone band
-ring_best/ring_145.jpg,Isolated knot silhouette
-ring_best/ring_150.jpg,Contrasting intertwined metal contours
-ring_best/IMG_6007.JPG,Dense engraving with distinct red stone
-ring_best/IMG_6010.JPG,Complex dragon outline with contrasting blue stone
-ring_best/ring_015.jpg,Visible gemstone setting and ring opening
-ring_best/ring_048.jpg,Bright gold profile with open filigree
-ring_best/Screenshot_20181116-205200_1542447247163.png,Dark metal silhouette and blue stone
-necklace/3GCDVBLT5ZFO.jpg,Dark blue pendant on light background
-necklace/927M4B24DWR1.jpg,Gold pendant and chain on black
-necklace/9R0X8L91YOQ9.jpg,Distinct colorful pendant and chain
-necklace/GNYNGK19QWND.jpg,Large amber beads with simple background
-necklace/NBI7HR11VQTJ.jpg,Complete light pearl strand on red
-necklace/BK60QMGJ0759.jpg,Dense multi-strand design with visible outline
-necklace/IF7XK9HTGGN9.jpg,High-contrast settings over even dark background
-necklace/NU2KY2S3DOC0.jpg,Bright segmented design on black
-necklace/NVP04F41IZOW.jpg,Complete fine chain and clustered blue pendant on black
-necklace/RFT7PH14J3MX.jpg,Distinct colored stones and ornamental edge
-earring_best/044_009.png,Separated pair with dark green gemstone ends
-earring_best/044_038.png,Separated rubies with distinct edges
-earring_best/046_010.png,Separated high-contrast black petal studs
-earring_best/81kfi49+kgL._UY395_.jpg,Separated two-tone circular studs
-earring_best/earring_28.jpg,Separated teardrop pair with visible hooks
-earring_best/040_105.png,Separated ornate dark-gold bell pair
-earring_best/043_022.png,Separated geometric pair with blue accents
-earring_best/044_007.png,Separated filigree pair with turquoise stones
-earring_best/044_067.png,Separated ornate floral pair with pink stones
-earring_best/045_003.png,Fine symmetrical detail on black background
-bracelet/92XG9XMRDY5Q.jpg,Broad braided metal with clean outline
-bracelet/AKQ61AJ8UMRB.jpg,Open gold bangle with visible end spheres
-bracelet/images (14).jpeg,Contrasting turquoise settings and clasp
-bracelet/IMG_5985.JPG,High-contrast round dark beads with open center
-bracelet/O5J0NRIRBGDC.jpg,Silver link bracelet on black with open center
-bracelet/bracelet_309.jpg,Dense gold floral texture on light background
-bracelet/images (13).jpeg,Decorated dark links with visible central gap
-bracelet/IMG_5965.JPG,Stacked leather and metal details against plain background
-bracelet/MSO84DFQBU1W.jpg,Filigree medallions and thin joining links
-bracelet/YGJ83YTQNHMF.jpg,Textured open cuff with high-contrast gemstones
+image_path,reason,level,split,pilot
+necklace/4KYLK6WGXA9I.jpg,Gold guitar pendant and chain against black,easy,calibration,1
+bracelet/71g9Xj0Gy6L._UY395_.jpg,Multiple overlapping engraved charms and a narrow silver band,diff,test,0
+bracelet/bracelet_309.jpg,Dense gold floral texture on light background,diff,calibration,0
+bracelet/IMG_5985.JPG,High-contrast round dark beads with open center,easy,test,0
+bracelet/images (13).jpeg,Decorated dark links with visible central gap,diff,test,0
+bracelet/IMG_5965.JPG,Stacked leather and metal details against plain background,diff,test,0
+bracelet/AKQ61AJ8UMRB.jpg,Open gold bangle with visible end spheres,easy,test,0
+bracelet/YGJ83YTQNHMF.jpg,Textured open cuff with high-contrast gemstones,diff,calibration,1
+bracelet/images (14).jpeg,Contrasting turquoise settings and clasp,easy,test,0
+bracelet/O5J0NRIRBGDC.jpg,Silver link bracelet on black with open center,easy,test,0
+earring_best/044_067.png,Separated ornate floral pair with pink stones,diff,test,0
+earring_best/045_003.png,Fine symmetrical detail on black background,diff,test,0
+earring_best/043_022.png,Separated geometric pair with blue accents,diff,calibration,1
+earring_best/earring_28.jpg,Separated teardrop pair with visible hooks,easy,test,0
+earring_best/81kfi49+kgL._UY395_.jpg,Separated two-tone circular studs,easy,test,0
+earring_best/044_007.png,Separated filigree pair with turquoise stones,diff,test,0
+earring_best/044_038.png,Separated rubies with distinct edges,easy,test,0
+earring_best/046_010.png,Separated high-contrast black petal studs,easy,calibration,0
+earring_best/044_009.png,Separated pair with dark green gemstone ends,easy,calibration,1
+earring_best/040_105.png,Separated ornate dark-gold bell pair,diff,test,0
+bracelet/HJ2H6POG0CEO.jpg,Contrasting rose-gold bracelet with a visible central opening,easy,calibration,1
+ring_best/IMG_6011.JPG,Red dragon ring with an intact profile and a visible opening,diff,test,0
+necklace/JWDSY3S2IDBQ.jpg,Bright diamond strand against an even black background,easy,test,0
+necklace/3GCDVBLT5ZFO.jpg,Dark blue pendant on light background,easy,test,0
+necklace/NU2KY2S3DOC0.jpg,Bright segmented design on black,diff,calibration,1
+necklace/927M4B24DWR1.jpg,Gold pendant and chain on black,easy,test,0
+necklace/RFT7PH14J3MX.jpg,Distinct colored stones and ornamental edge,diff,calibration,0
+necklace/NVP04F41IZOW.jpg,Complete fine chain and clustered blue pendant on black,diff,test,0
+ring_best/ring_019.jpg,Strong red stone and gold outline,easy,test,0
+ring_best/ring_048.jpg,Bright gold profile with open filigree,diff,test,0
+ring_best/ring_150.jpg,Contrasting intertwined metal contours,easy,test,0
+ring_best/ring_015.jpg,Visible gemstone setting and ring opening,diff,test,0
+ring_best/IMG_6010.JPG,Complex dragon outline with contrasting blue stone,diff,calibration,1
+ring_best/Screenshot_20181116-205200_1542447247163.png,Dark metal silhouette and blue stone,diff,test,0
+ring_best/ring_071.jpg,Thin interwoven band with distinct edges,easy,calibration,0
+ring_best/ring_160.jpg,Simple silver band and clear opening,easy,calibration,1
+ring_best/ring_176.jpg,Regular floral row on a solid band with a clear outer outline,easy,test,0
+necklace/RWZ0MZFW7GXP.jpg,Ornate silver settings with detail along the edges,diff,test,0
+necklace/T3P1HFG2E6QD.jpg,Segmented gemstone settings linked by a thin chain,diff,test,0
+necklace/ZUTZTQSMWKPO.jpg,Gold cross with a distinct silhouette and a legible chain,easy,test,0

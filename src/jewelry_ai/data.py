@@ -1,6 +1,6 @@
 import hashlib
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 import numpy as np
@@ -64,6 +64,23 @@ def stratify(rows, seed=42):
                 row["pilot"] = int(index == 0)
 
 
+def apply_selection_split(rows, selection):
+    counts = split_counts(len(rows))
+    group_size = len(rows) // len(counts)
+    for row in rows:
+        entry = selection[row["source_id"]]
+        if entry.get("split") not in {"calibration", "test"} or entry.get("pilot") not in {"0", "1"}:
+            raise ValueError("A fixed selection must specify split and pilot (0 or 1) for every image")
+        row["split"] = entry["split"]
+        row["pilot"] = int(entry["pilot"])
+    actual = Counter((row["category"], row["level"], row["split"]) for row in rows)
+    expected = {(category, level, split): count for (category, level), calibration in counts.items()
+                for split, count in (("calibration", calibration), ("test", group_size - calibration))}
+    pilot = [(row["category"], row["level"], row["split"]) for row in rows if row["pilot"]]
+    if actual != expected or Counter(pilot) != Counter((*group, "calibration") for group in counts):
+        raise ValueError("Fixed selection must satisfy the split balance and pilot design")
+
+
 def contact_sheet(rows, root):
     tile = 144
     columns = len(rows) // (len(CATEGORIES) * len(LEVELS))
@@ -90,7 +107,7 @@ def prepare(source_root, labels, output, exclusions=None, selection=None):
     requested = None
     if selection:
         entries = read_csv(selection)
-        requested = {row["image_path"].replace("\\", "/"): row["reason"] for row in entries}
+        requested = {row["image_path"].replace("\\", "/"): row for row in entries}
         if len(requested) != len(entries):
             raise ValueError("Selection contains duplicate paths")
         split_counts(len(requested))
@@ -99,6 +116,8 @@ def prepare(source_root, labels, output, exclusions=None, selection=None):
         category = row["type"].strip().lower()
         category = aliases.get(category, category)
         level = row["level"].strip().lower()
+        entry = requested.get(row["image_path"].replace("\\", "/"), {}) if requested else {}
+        level = entry.get("level") or level
         if category in CATEGORIES and level in LEVELS:
             groups[category, level].append(row)
 
@@ -150,7 +169,7 @@ def prepare(source_root, labels, output, exclusions=None, selection=None):
                 if matches or count == group_size:
                     continue
                 count += 1
-                entry.update(status="selected", detail=requested[relative.as_posix()] if requested else "")
+                entry.update(status="selected", detail=requested[relative.as_posix()]["reason"] if requested else "")
                 product_id = f"{category}-{sha[:10]}"
                 image_path = f"processed/images/{product_id}.png"
                 save_png(output / image_path, canvas)
@@ -174,11 +193,15 @@ def prepare(source_root, labels, output, exclusions=None, selection=None):
 
     if len({row["product_id"] for row in selected}) != len(selected):
         raise ValueError("Product ID collision")
-    stratify(selected)
+    fixed_split = bool(requested and any(entry.get("split") or entry.get("pilot") for entry in requested.values()))
+    if fixed_split:
+        apply_selection_split(selected, requested)
+    else:
+        stratify(selected)
     save_csv(output / "manifests/metadata.csv", selected)
     save_csv(output / "manifests/selection_audit.csv", audit)
     save_json(output / "manifests/dataset_config.json",
-              {"selection_seed": 42, "split_seed": 42, "size": SIZE, "pad": "white",
+              {"selection_seed": 42, "split_seed": None if fixed_split else 42, "size": SIZE, "pad": "white",
                "near_duplicate_max_hamming": 5, "labels_sha256": digest(labels),
                "exclusions_sha256": digest(exclusions) if exclusions else None,
                **({"selection_sha256": digest(selection)} if selection else {}),
