@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from jewelry_ai.data import CATEGORIES, LEVELS, SIZE, apply_selection_split, normalize, stratify
+from jewelry_ai.cli import pilot_only
 from jewelry_ai.generation import cached_record, checked_masks, jobs, render_output, run_job, scheduler_settings
 from jewelry_ai.io import digest, fingerprint, load_json, read_csv, save_csv, save_png
 from jewelry_ai.masking import approve, binary_mask, build_masks, edit_masks, mask_image
@@ -34,7 +35,7 @@ def test_split_and_candidate_counts(cohort):
     assert all(job.actual_seed - job.base_seed == (100000 if job.variant == "lcm4_alt" else 0)
                for job in core)
     assert len(jobs(cohort, config, "pilot")) == 32
-    assert len(jobs(cohort, config, "mask-ablation")) == 48
+    assert len(pilot_only(jobs(cohort, config, "mask-ablation"))) == 48
     assert [job.variant for job in jobs(cohort, config, "smoke")] == ["lcm4", "sdxl30", "lcm4", "lcm8"]
 
 
@@ -50,7 +51,7 @@ def test_reselected_cohort_keeps_balanced_pilot(cohort):
     assert Counter(job.row["split"] for job in jobs(rows, config, "generate")) == {
         "calibration": 144, "test": 336}
     assert len(jobs(rows, config, "pilot")) == 32
-    ablation = jobs(rows, config, "mask-ablation")
+    ablation = pilot_only(jobs(rows, config, "mask-ablation"))
     assert len(ablation) == 48
     assert {job.row["product_id"] for job in ablation} == {
         row["product_id"] for row in rows if row["pilot"] == "1"}
