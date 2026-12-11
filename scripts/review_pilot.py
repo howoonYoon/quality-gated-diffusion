@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from jewelry_ai.data import SIZE
-from jewelry_ai.generation import VARIANTS, pilot_rows
+from jewelry_ai.generation import VARIANTS
 from jewelry_ai.io import digest, load_json, read_csv, read_png, save_csv, save_png
 from jewelry_ai.masking import RADII
 
@@ -55,7 +55,9 @@ def comparison(path, product_id, panel_rows):
 
 def review_run(data, run, output, ablation=False):
     metadata = read_csv(data / "manifests/metadata.csv")
-    rows = pilot_rows(metadata)
+    rows = [row for row in metadata if row["split"] == "calibration" and row["pilot"] == "1"]
+    if len({(row["category"], row["level"]) for row in rows}) != 8:
+        raise ValueError("Expected one pilot product per category and difficulty")
     if ablation:
         conditions = [(variant, radius) for variant in ("sdxl30", "lcm4") for radius in RADII]
         review_csv = output / "mask_ablation_review.csv"

@@ -88,6 +88,14 @@ def filter_products(rows, products):
     return selected
 
 
+def pilot_only(planned):
+    """Mask ablation compares only the eight reviewed pilot products, one per category and difficulty."""
+    selected = [job for job in planned if job.row["pilot"] == "1"]
+    if len({(job.row["category"], job.row["level"]) for job in selected}) != 8:
+        raise ValueError("Expected one pilot product per category and difficulty")
+    return selected
+
+
 def execute(args):
     command = args.command
     if command == "doctor":
@@ -127,6 +135,8 @@ def execute(args):
 
     config = load_json(args.config)
     planned = jobs(rows, config, command, getattr(args, "split", "all"))
+    if command == "mask-ablation":
+        planned = pilot_only(planned)
     print(json.dumps({"mode": command, "products": len({job.row["product_id"] for job in planned}),
                       "candidates": len(planned)}, ensure_ascii=False), flush=True)
     if args.dry_run:
