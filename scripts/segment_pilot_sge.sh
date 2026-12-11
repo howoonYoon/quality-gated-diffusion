@@ -7,10 +7,10 @@
 #$ -e ./results/logs
 
 # Resources
-#$ -q gpu.q
 #$ -l gpu=true
+#$ -l gpu_type=a40
 #$ -l tmem=14G
-#$ -l h_rt=03:30:00
+#$ -l h_rt=01:00:00
 
 set -eo pipefail
 
