@@ -49,7 +49,7 @@ def parser():
         run.add_argument("--config", type=Path, default=EXPERIMENT)
         run.add_argument("--models", type=Path, default=MODEL_MANIFEST)
         run.add_argument("--output", type=Path, default=Path("results") / name)
-        run.add_argument("--device", default="cuda:0")
+        run.add_argument("--device", default="cuda")
         run.add_argument("--dry-run", action="store_true")
         if name != "generate":
             run.add_argument("--allow-unreviewed", action="store_true")

@@ -8,7 +8,6 @@
 
 # Resources
 #$ -l gpu=true
-#$ -l gpu_type=a40
 #$ -l tmem=14G
 #$ -l h_rt=01:00:00
 
@@ -51,8 +50,8 @@ if ! python -u - <<'PY'
 import torch
 
 print("CUDA device count:", torch.cuda.device_count())
-print("CUDA allocation test:", torch.ones(1, device="cuda:0").item())
-print("GPU:", torch.cuda.get_device_name(0))
+print("CUDA allocation test:", torch.ones(1, device="cuda").item())
+print("GPU:", torch.cuda.get_device_name())
 PY
 then
     printf 'CUDA preflight failed on the GPU visible to this job.\n' >&2
@@ -61,4 +60,4 @@ fi
 
 # Pilot masks
 exec python -u -m jewelry_ai.cli segment --data "$data_dir" --pilot \
-    --prompts "$prompts" --checkpoint "$checkpoint" --device cuda:0
+    --prompts "$prompts" --checkpoint "$checkpoint"
