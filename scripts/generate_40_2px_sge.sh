@@ -1,6 +1,6 @@
 #!/bin/bash
 #$ -S /bin/bash
-#$ -N jewelry-40-2px
+#$ -N jewelry-40-2px-no gpu
 #$ -cwd
 #$ -j y
 #$ -o ./results/logs
