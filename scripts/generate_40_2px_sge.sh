@@ -16,7 +16,9 @@ set -eo pipefail
 # SAN paths
 work_root=/SAN/ioo/HORIZON/howoon
 project_dir="$work_root/quality-gated-diffusion"
-data_dir="$work_root/jewelry_data_40"
+data_dir="${1:-$work_root/jewelry_data_40}"
+output_dir="${2:-results/day1-40-2px}"
+config="${3:-configs/experiment_2px.json}"
 conda_env="$work_root/envs/work_cu124_jewelry"
 export TMPDIR="$work_root/jewelry_tmp/${JOB_ID:-manual-$$}"
 mkdir -p "$TMPDIR"
@@ -32,10 +34,7 @@ printf 'host=%s JOB_ID=%s CUDA_VISIBLE_DEVICES=%s\n' \
     "$(hostname)" "${JOB_ID-<unset>}" "${CUDA_VISIBLE_DEVICES-<unset>}"
 python -u -c 'import torch; print(torch.cuda.get_device_name()); print("CUDA test:", torch.ones(1, device="cuda").item())'
 
-# Generate any missing foreground masks, build edit masks, and resume 2 px generation.
-python -u -m jewelry_ai.cli segment --data "$data_dir" \
-    --prompts configs/pilot_prompts_40.json \
-    --checkpoint models/sam2.1_hiera_base_plus.pt
-python -u -m jewelry_ai.cli masks --data "$data_dir" --allow-unreviewed
-exec bash scripts/generate_candidates.sh --data "$data_dir" --edit-radius 2 \
-    --allow-unreviewed --output results/day1-40-2px
+# Build edit masks from reviewed foregrounds before resuming 2 px generation.
+python -u -m jewelry_ai.cli masks --data "$data_dir"
+exec bash scripts/generate_candidates.sh --data "$data_dir" --config "$config" \
+    --edit-radius 2 --output "$output_dir"

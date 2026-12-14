@@ -27,6 +27,35 @@ def prompt_args(group, default_box):
             "multimask_output": True}
 
 
+def foreground_candidates(masks, scores, arguments, content_box):
+    """Filter masks that disagree with user clicks or cover the backdrop at the corners."""
+    x0, y0, x1, y1 = content_box
+    corner_size = min(16, (x1 - x0) // 2, (y1 - y0) // 2)
+    points = arguments["point_coords"]
+    labels = arguments["point_labels"]
+    accepted = []
+    for index, (mask, score) in enumerate(zip(masks, scores)):
+        if not np.isfinite(score) or not mask.any() or mask.all():
+            continue
+        if points is not None:
+            xs, ys = points.astype(int).T
+            if not np.array_equal(mask[ys, xs], labels):
+                continue
+        if corner_size:
+            corner_starts = (
+                (x0, y0), (x1 - corner_size, y0),
+                (x0, y1 - corner_size), (x1 - corner_size, y1 - corner_size),
+            )
+            covered = sum(
+                mask[y:y + corner_size, x:x + corner_size].mean() >= 0.75
+                for x, y in corner_starts
+            )
+            if covered >= 3:
+                continue
+        accepted.append(index)
+    return accepted
+
+
 def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=False):
     import torch
     from sam2.build_sam import build_sam2
@@ -54,6 +83,7 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
     model_hash = digest(checkpoint)
     for row, foreground_path, groups, arguments in planned:
         product = row["product_id"]
+        content_box = tuple(map(int, row["content_box"].split()))
         source = root / row["image_path"]
         if digest(source) != row["image_sha256"]:
             raise ValueError(f"{source}: differs from dataset manifest")
@@ -65,16 +95,19 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
             for index, (group, kwargs) in enumerate(zip(groups, arguments)):
                 masks, scores, _ = predictor.predict(**kwargs)
                 masks = masks.astype(bool)
-                valid = [i for i, mask in enumerate(masks) if mask.any() and not mask.all()
-                         and np.isfinite(scores[i])]
+                candidate_dir = root / "processed/sam_candidates" / product
+                for candidate, mask in enumerate(masks):
+                    if mask.any() and not mask.all():
+                        save_png(candidate_dir / f"{index}_{candidate}.png", overlay(image, mask))
+                valid = foreground_candidates(masks, scores, kwargs, content_box)
                 if not valid:
-                    raise ValueError(f"{product}: SAM 2 returned no usable mask for prompt group {index}")
+                    raise ValueError(
+                        f"{product}: no SAM foreground candidate passed for prompt group {index}. "
+                        f"Inspect {candidate_dir} and add foreground/background clicks."
+                    )
                 choice = group.get("candidate", max(valid, key=lambda i: scores[i]))
                 if type(choice) is not int or choice not in valid:
                     raise ValueError(f"{product}: invalid mask choice for group {index}: {choice}")
-                for candidate in valid:
-                    save_png(root / "processed/sam_candidates" / product / f"{index}_{candidate}.png",
-                             overlay(image, masks[candidate]))
                 combined |= masks[choice]
                 group_results.append({"selected_index": choice, "scores": {
                     str(i): float(scores[i]) for i in valid}})

@@ -11,7 +11,7 @@ from jewelry_ai.cli import pilot_only
 from jewelry_ai.generation import cached_record, checked_masks, jobs, render_output, run_job, scheduler_settings
 from jewelry_ai.io import digest, fingerprint, load_json, read_csv, save_csv, save_png
 from jewelry_ai.masking import approve, binary_mask, build_masks, edit_masks, mask_image
-from jewelry_ai.segmentation import prompt_args
+from jewelry_ai.segmentation import foreground_candidates, prompt_args
 
 
 @pytest.fixture
@@ -188,3 +188,15 @@ def test_prompt_coordinates_and_labels():
     assert point_only["point_labels"].tolist() == [1, 0]
     with pytest.raises(ValueError):
         prompt_args({"points": [[1024, 6, 1]]}, default)
+
+
+def test_foreground_selection_rejects_backdrop_and_wrong_clicks():
+    foreground = np.zeros((64, 64), dtype=bool)
+    foreground[20:40, 20:40] = True
+    wrong_object = foreground.copy()
+    wrong_object[3:7, 3:7] = True
+    masks = [~foreground, foreground, wrong_object]
+    scores = [0.99, 0.7, 0.95]
+    assert foreground_candidates(masks, scores, prompt_args({}, [0, 0, 63, 63]), (0, 0, 64, 64)) == [1, 2]
+    clicks = prompt_args({"points": [[25, 25, 1], [5, 5, 0]]}, [0, 0, 63, 63])
+    assert foreground_candidates(masks, scores, clicks, (0, 0, 64, 64)) == [1]
