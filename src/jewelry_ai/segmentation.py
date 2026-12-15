@@ -28,7 +28,7 @@ def prompt_args(group, default_box):
             "multimask_output": True}
 
 
-def foreground_candidates(masks, scores, arguments, content_box):
+def foreground_candidates(masks, scores, arguments, content_box, *, automatic=False, rejected=None):
     """Filter masks that disagree with user clicks or cover the backdrop at the corners."""
     x0, y0, x1, y1 = content_box
     corner_size = min(16, (x1 - x0) // 2, (y1 - y0) // 2)
@@ -37,10 +37,18 @@ def foreground_candidates(masks, scores, arguments, content_box):
     accepted = []
     for index, (mask, score) in enumerate(zip(masks, scores)):
         if not np.isfinite(score) or not mask.any() or mask.all():
+            if rejected is not None:
+                rejected[index] = "invalid score or degenerate mask"
             continue
         if points is not None:
             xs, ys = points.astype(int).T
-            if not np.array_equal(mask[ys, xs], labels):
+            predicted = mask[ys, xs]
+            missed_product = np.count_nonzero((labels == 1) & ~predicted)
+            covered_background = np.count_nonzero((labels == 0) & predicted)
+            if missed_product or covered_background > int(automatic):
+                if rejected is not None:
+                    rejected[index] = (f"missed product clicks={missed_product}, "
+                                       f"covered background clicks={covered_background}")
                 continue
         if corner_size:
             corner_starts = (
@@ -52,6 +60,8 @@ def foreground_candidates(masks, scores, arguments, content_box):
                 for x, y in corner_starts
             )
             if covered >= 3:
+                if rejected is not None:
+                    rejected[index] = f"covered content corners={covered}"
                 continue
         accepted.append(index)
     return accepted
@@ -114,6 +124,12 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
     predictor = SAM2ImagePredictor(build_sam2(
         model_config, str(checkpoint), device=device, apply_postprocessing=False))
     model_hash = digest(checkpoint)
+    failures = []
+
+    def report_failure(product, reason):
+        failures.append(product)
+        print(f"{product}: segmentation failed: {reason}", flush=True)
+
     for row, foreground_path in planned:
         product = row["product_id"]
         content_box = tuple(map(int, row["content_box"].split()))
@@ -125,10 +141,12 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
         x0, y0, x1, y1 = content_box
         default_box = [min(x0, x1 - 2), min(y0, y1 - 2), x1 - 1, y1 - 1]
         groups = prompts.get(product)
-        if product not in prompts:
+        automatic = product not in prompts
+        if automatic:
             inferred = plain_background_prompt(pixels, content_box)
             if inferred is None or len(inferred["points"]) < 4:
-                raise ValueError(f"{product}: unable to seed SAM from the background. Supply product/background clicks.")
+                report_failure(product, "unable to seed SAM from the background; supply product/background clicks")
+                continue
             groups = [inferred]
         if not isinstance(groups, list) or not groups:
             raise ValueError(f"{product}: expected a non-empty list of prompt groups")
@@ -138,26 +156,43 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
         with torch.inference_mode():
             predictor.set_image(pixels)
             for index, (group, kwargs) in enumerate(zip(groups, arguments)):
-                masks, scores, _ = predictor.predict(**kwargs)
-                masks = masks.astype(bool)
                 candidate_dir = root / "processed/sam_candidates" / product
-                for candidate, mask in enumerate(masks):
-                    if mask.any() and not mask.all():
-                        save_png(candidate_dir / f"{index}_{candidate}.png", overlay(image, mask))
-                valid = foreground_candidates(masks, scores, kwargs, content_box)
-                if not valid:
-                    raise ValueError(
-                        f"{product}: no SAM foreground candidate passed for prompt group {index}. "
-                        f"Inspect {candidate_dir} and add foreground/background clicks."
+                attempts = [("", kwargs)]
+                if automatic:
+                    attempts.append(("_points", {**kwargs, "box": None}))
+                diagnostics = {}
+                for suffix, effective in attempts:
+                    masks, scores, _ = predictor.predict(**effective)
+                    masks = masks.astype(bool)
+                    for candidate, mask in enumerate(masks):
+                        if mask.any() and not mask.all():
+                            save_png(candidate_dir / f"{index}{suffix}_{candidate}.png", overlay(image, mask))
+                    rejected = {}
+                    valid = foreground_candidates(
+                        masks, scores, effective, content_box, automatic=automatic, rejected=rejected
                     )
+                    diagnostics[suffix or "_default"] = rejected
+                    if valid:
+                        arguments[index] = effective
+                        break
+                if not valid:
+                    report_failure(
+                        product, f"no SAM foreground candidate passed for prompt group {index}; "
+                        f"{diagnostics}; inspect {candidate_dir}"
+                    )
+                    break
                 choice = group.get("candidate", max(valid, key=lambda i: scores[i]))
                 if type(choice) is not int or choice not in valid:
-                    raise ValueError(f"{product}: invalid mask choice for group {index}: {choice}")
+                    report_failure(product, f"invalid mask choice for group {index}: {choice}")
+                    break
                 combined |= masks[choice]
                 group_results.append({"selected_index": choice, "scores": {
                     str(i): float(scores[i]) for i in valid}})
+        if len(group_results) != len(groups):
+            continue
         if combined.all():
-            raise ValueError(f"{product}: union of mask groups covers the whole canvas")
+            report_failure(product, "union of mask groups covers the whole canvas")
+            continue
         save_png(root / "processed/overlays" / f"{product}.png", overlay(image, combined))
         save_json(root / "processed/sam_candidates" / product / "prediction.json",
                   {"prompts": groups, "effective_prompts": [
@@ -167,4 +202,9 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
                    "image_sha256": row["image_sha256"]})
         save_png(foreground_path, mask_image(combined))
         print(f"{product}: review processed/overlays/{product}.png", flush=True)
+    if failures:
+        raise ValueError(
+            f"{len(planned) - len(failures)}/{len(planned)} foreground masks generated. "
+            f"Failed products: {', '.join(failures)}"
+        )
     return len(planned)
