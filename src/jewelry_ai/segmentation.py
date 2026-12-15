@@ -1,4 +1,5 @@
 import numpy as np
+from scipy import ndimage as ndi
 
 from .data import SIZE
 from .io import digest, read_png, save_json, save_png
@@ -56,6 +57,44 @@ def foreground_candidates(masks, scores, arguments, content_box):
     return accepted
 
 
+def plain_background_prompt(image, content_box):
+    """Seed SAM from a prominent object and consistent corner background."""
+    x0, y0, x1, y1 = content_box
+    crop = image[y0:y1, x0:x1].astype(np.int16)
+    height, width = crop.shape[:2]
+    inset = min(24, height // 8, width // 8)
+    if inset < 5:
+        return None
+    corners = [
+        (inset, inset), (width - 1 - inset, inset),
+        (inset, height - 1 - inset), (width - 1 - inset, height - 1 - inset),
+    ]
+    colors = np.array([np.median(crop[y - 4:y + 5, x - 4:x + 5], axis=(0, 1)) for x, y in corners])
+    background = np.median(colors, axis=0)
+    close_corners = np.max(np.abs(colors - background), axis=1) <= 18
+    if np.count_nonzero(close_corners) < 3:
+        return None
+    distance = np.max(np.abs(crop - background), axis=2)
+    components, count = ndi.label(distance >= 28)
+    sizes = np.bincount(components.ravel(), minlength=count + 1)
+    sizes[0] = 0
+    if sizes.max() < 64:
+        return None
+    object_hint = components == sizes.argmax()
+    interior = ndi.distance_transform_edt(np.pad(object_hint, 1))[1:-1, 1:-1]
+    y, x = np.unravel_index(interior.argmax(), interior.shape)
+    if interior[y, x] < 3 or x < inset or x >= width - inset or y < inset or y >= height - inset:
+        return None
+    return {
+        "box": [x0, y0, x1 - 1, y1 - 1],
+        "points": [[int(x) + x0, int(y) + y0, 1]] + [
+            [cx + x0, cy + y0, 0]
+            for (cx, cy), close in zip(corners, close_corners)
+            if close and distance[cy, cx] <= 18
+        ],
+    }
+
+
 def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=False):
     import torch
     from sam2.build_sam import build_sam2
@@ -67,13 +106,7 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
         foreground_path, _ = mask_paths(root, row)
         if foreground_path.is_file() and not overwrite:
             continue
-        x0, y0, x1, y1 = map(int, row["content_box"].split())
-        groups = prompts.get(product, [{}])
-        if not isinstance(groups, list) or not groups:
-            raise ValueError(f"{product}: expected a non-empty list of prompt groups")
-        default_box = [min(x0, x1 - 2), min(y0, y1 - 2), x1 - 1, y1 - 1]
-        planned.append((row, foreground_path, groups,
-                        [prompt_args(group, default_box) for group in groups]))
+        planned.append((row, foreground_path))
     if not planned:
         return 0
     if device.startswith("cuda") and not torch.cuda.is_available():
@@ -81,17 +114,29 @@ def segment(root, rows, prompts, checkpoint, model_config, device, overwrite=Fal
     predictor = SAM2ImagePredictor(build_sam2(
         model_config, str(checkpoint), device=device, apply_postprocessing=False))
     model_hash = digest(checkpoint)
-    for row, foreground_path, groups, arguments in planned:
+    for row, foreground_path in planned:
         product = row["product_id"]
         content_box = tuple(map(int, row["content_box"].split()))
         source = root / row["image_path"]
         if digest(source) != row["image_sha256"]:
             raise ValueError(f"{source}: differs from dataset manifest")
         image = read_png(source, "RGB", SIZE)
+        pixels = np.array(image)
+        x0, y0, x1, y1 = content_box
+        default_box = [min(x0, x1 - 2), min(y0, y1 - 2), x1 - 1, y1 - 1]
+        groups = prompts.get(product)
+        if product not in prompts:
+            inferred = plain_background_prompt(pixels, content_box)
+            if inferred is None or len(inferred["points"]) < 4:
+                raise ValueError(f"{product}: unable to seed SAM from the background. Supply product/background clicks.")
+            groups = [inferred]
+        if not isinstance(groups, list) or not groups:
+            raise ValueError(f"{product}: expected a non-empty list of prompt groups")
+        arguments = [prompt_args(group, default_box) for group in groups]
         combined = np.zeros(SIZE[::-1], dtype=bool)
         group_results = []
         with torch.inference_mode():
-            predictor.set_image(np.asarray(image))
+            predictor.set_image(pixels)
             for index, (group, kwargs) in enumerate(zip(groups, arguments)):
                 masks, scores, _ = predictor.predict(**kwargs)
                 masks = masks.astype(bool)
