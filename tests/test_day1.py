@@ -1,5 +1,7 @@
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,7 +13,7 @@ from jewelry_ai.cli import pilot_only
 from jewelry_ai.generation import cached_record, checked_masks, jobs, render_output, run_job, scheduler_settings
 from jewelry_ai.io import digest, fingerprint, load_json, read_csv, save_csv, save_png
 from jewelry_ai.masking import approve, binary_mask, build_masks, edit_masks, mask_image
-from jewelry_ai.segmentation import foreground_candidates, prompt_args
+from jewelry_ai.segmentation import foreground_candidates, prompt_args, segment
 
 
 @pytest.fixture
@@ -200,3 +202,36 @@ def test_foreground_selection_rejects_backdrop_and_wrong_clicks():
     assert foreground_candidates(masks, scores, prompt_args({}, [0, 0, 63, 63]), (0, 0, 64, 64)) == [1, 2]
     clicks = prompt_args({"points": [[25, 25, 1], [5, 5, 0]]}, [0, 0, 63, 63])
     assert foreground_candidates(masks, scores, clicks, (0, 0, 64, 64)) == [1]
+    inferred = prompt_args({"points": [[25, 25, 1], [5, 5, 0], [59, 5, 0], [5, 59, 0]]}, [0, 0, 63, 63])
+    rejected = {}
+    assert foreground_candidates(masks, scores, inferred, (0, 0, 64, 64),
+                                 automatic=True, rejected=rejected) == [1, 2]
+    assert "missed product clicks=1" in rejected[0]
+
+
+def test_segment_continues_after_rejected_product(tmp_path, monkeypatch):
+    source = tmp_path / "source.png"
+    save_png(source, Image.new("RGB", SIZE, "white"))
+    checkpoint = tmp_path / "checkpoint"
+    checkpoint.write_bytes(b"fixture")
+    rows = [
+        {"product_id": product, "image_path": source.name, "image_sha256": digest(source),
+         "fg_mask_path": f"{product}.png", "content_box": "0 0 1024 1024"}
+        for product in ("rejected", "accepted")
+    ]
+    foreground = np.zeros(SIZE[::-1], dtype=bool)
+    foreground[400:600, 400:600] = True
+    masks = iter(((~foreground)[None], foreground[None]))
+    predictor = SimpleNamespace(set_image=lambda image: None, predict=lambda **kwargs: (next(masks), [0.9], None))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(inference_mode=nullcontext))
+    monkeypatch.setitem(sys.modules, "sam2.build_sam", SimpleNamespace(build_sam2=lambda *args, **kwargs: None))
+    monkeypatch.setitem(sys.modules, "sam2.sam2_image_predictor",
+                        SimpleNamespace(SAM2ImagePredictor=lambda model: predictor))
+    prompts = {row["product_id"]: [{"points": [[512, 512, 1], [32, 32, 0]]}] for row in rows}
+
+    with pytest.raises(ValueError, match="1/2 foreground masks generated. Failed products: rejected"):
+        segment(tmp_path, rows, prompts, checkpoint, "fixture", "cpu")
+
+    assert not (tmp_path / "rejected.png").exists()
+    assert (tmp_path / "processed/sam_candidates/rejected/0_0.png").is_file()
+    assert np.array_equal(binary_mask(tmp_path / "accepted.png"), foreground)
